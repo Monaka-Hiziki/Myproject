@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>TCG Duel Engine</title>
+   <style>
+    /* 画面全体を埋める設定 */
+    body, html { margin: 0; padding: 0; height: 100%; background: #1a1a1a; color: white; font-family: sans-serif; overflow: hidden; }
+    .screen { display: none; height: 100vh; flex-direction: column; }
+    .screen.active { display: flex; }
+
+    /* 対戦画面の分割設定 */
+    #screen-game { display: none; flex-direction: column; height: 100vh; }
+    
+    /* フィールドを上下均等に配置 */
+    .field { flex: 1; border: 1px solid #555; background: #222; display: flex; align-items: center; justify-content: center; }
+    
+    /* 手札領域を固定 */
+    .hand-area { height: 150px; background: #333; display: flex; align-items: center; justify-content: center; gap: 10px; border-top: 2px solid #555; }
+</style>
+</head>
+<body>
+    <!-- タイトル画面 -->
+    <div id="screen-title" class="screen active">
+        <h1>TCG Duel Engine</h1>
+        <p>Press Space or Enter</p>
+    </div>
+
+    <!-- メニュー画面 -->
+    <div id="screen-menu" class="screen">
+        <h1>Menu</h1>
+        <button onclick="changeScreen('screen-deck')">デッキ編成</button>
+        <button onclick="changeScreen('screen-game')">対戦開始</button>
+    </div>
+
+    <!-- デッキ編成画面 (追加しました) -->
+    <div id="screen-deck" class="screen">
+        <h1>デッキ編成</h1>
+        <div id="faction-title">陣営を選択してください</div>
+        <button onclick="changeScreen('screen-menu')">戻る</button>
+    </div>
+
+    <!-- 対戦画面 -->
+    <div id="screen-game" class="screen">
+        <div id="enemy-field" class="field">AI Field</div>
+        <div id="my-field" class="field">My Field</div>
+        <div id="hand-area" style="height: 100px;">Hand</div>
+    </div>
+
+<script>
+    const DB = [
+        { name: "大地の癒し手", cost: 1, atk: 2000, effect: "ターン終了時、ライフ1000回復。攻撃不可", faction: "大地" },
+        { name: "大地の賢者", cost: 1, atk: 2000, effect: "ターン終了時、カード1枚ドロー。攻撃不可", faction: "大地" },
+        { name: "生命の奔流", cost: 1, type: "spell", effect: "カード1枚ドロー、ライフ1000回復", faction: "大地" },
+        { name: "知識の奔流", cost: 1, type: "spell", effect: "カード2枚ドロー", faction: "大地" },
+        { name: "癒やしの源泉", cost: 1, type: "spell", effect: "ライフ2000回復", faction: "大地" },
+        { name: "大地の加護", cost: 2, atk: 3000, effect: "ターン終了時、ライフ2000回復。攻撃不可", faction: "大地" },
+        { name: "大地の知恵", cost: 2, atk: 3000, effect: "ターン終了時、カード2枚ドロー。攻撃不可", faction: "大地" },
+        { name: "大いなる癒やし", cost: 3, type: "spell", effect: "ライフ5000回復", faction: "大地" },
+        { name: "守護の盾1", cost: 2, type: "spell", effect: "攻撃無効、ライフ1000回復", faction: "大地" },
+        { name: "守護の盾2", cost: 2, type: "spell", effect: "攻撃無効、カード1枚ドロー", faction: "大地" },
+        { name: "知恵の奔流", cost: 2, type: "spell", effect: "カード3枚ドロー", faction: "大地" },
+        { name: "岩石の結界", cost: 2, atk: 2000, effect: "常時相手の攻撃力1000ダウン。攻撃不可", faction: "大地" },
+        { name: "鼓舞の石像", cost: 2, atk: 2000, effect: "常時味方の攻撃力1000アップ。攻撃不可", faction: "大地" },
+        { name: "大地の恵み", cost: 1, atk: 2000, effect: "ターン終了時、山札の上をエナジー化。攻撃不可", faction: "大地" },
+        { name: "大地皇帝", cost: 7, atk: 5000, effect: "攻撃不可解除。場に出た時、味方3以下ならコスト2以下を2体展開", faction: "大地" },
+        { name: "訓練兵", cost: 0, atk: 500, type: "unit", faction: "炎" },
+        { name: "火炎術師", cost: 1, atk: 500, type: "unit", effect: "dmg_ai_500", faction: "炎" },
+        { name: "自傷兵", cost: 1, atk: 1500, type: "unit", effect: "dmg_self_500", faction: "炎" },
+        { name: "標準兵", cost: 1, atk: 1000, type: "unit", faction: "炎" },
+        { name: "重戦士", cost: 2, atk: 3000, type: "unit", faction: "炎" },
+        { name: "爆発使い", cost: 2, atk: 2000, type: "unit", effect: "all_dmg_1000", faction: "炎" },
+        { name: "策士", cost: 1, type: "spell", effect: "draw2", faction: "炎" },
+        { name: "迎撃の盾", cost: 2, type: "spell", effect: "shield_counter", faction: "炎" },
+        { name: "突撃兵", cost: 1, atk: 2000, type: "unit", effect: "rush", faction: "炎" },
+        { name: "歴戦の戦士", cost: 3, atk: 2000, type: "unit", effect: "kill_dmg_1000", faction: "炎" },
+        { name: "巨大兵", cost: 3, atk: 5000, type: "unit", effect: "summon_sick", faction: "炎" },
+        { name: "死の呪い", cost: 2, atk: 1000, type: "unit", effect: "death_dmg_1000", faction: "炎" },
+        { name: "不滅の盾", cost: 2, atk: 1000, type: "unit", effect: "immortal", faction: "炎" },
+        { name: "物資調達", cost: 1, atk: 500, type: "unit", effect: "death_draw1", faction: "炎" }
+    ];
+
+    let myDeck = [], hand = [], myField = [], enemyField = [], myLife = 10000, aiLife = 10000, energy = 0, selectedIndex = -1, selectedCard = null, selectedFaction = "";
+
+  function changeScreen(id) {
+            // 遷移先の要素があるか確認してから操作する
+            const target = document.getElementById(id);
+            if (!target) {
+                console.error("遷移先が見つかりません: " + id);
+                return;
+            }
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            target.classList.add('active');
+        }
+
+    function setFaction(f) {
+        if (selectedFaction !== "" && selectedFaction !== f) {
+            if (!confirm(selectedFaction + "陣営を破棄して" + f + "に変更しますか？")) return;
+            myDeck = [];
+        }
+        selectedFaction = f;
+        renderDeckEditor();
+    }
+
+    function renderDeckEditor() {
+        const filtered = DB.filter(c => c.faction === selectedFaction);
+        document.getElementById('db-list').innerHTML = filtered.map(c => 
+            `<div class="card" onclick='showDetail("${c.name}")'>${c.name}</div>`).join('');
+        document.getElementById('deck-list').innerHTML = myDeck.map((c, i) => 
+            `<div class="card">${c.name}<button onclick="event.stopPropagation(); removeFromDeck(${i})">X</button></div>`).join('');
+        document.getElementById('deck-count').innerText = myDeck.length;
+    }
+  
+    function renderCard(card, index, location) {
+    return `<div class="card" onclick="showDetail(${JSON.stringify(card)})">
+        <div>C:${card.cost}</div>
+        <div>${card.name}</div>
+        <div>P:${card.atk || 0}</div>
+    </div>`;
+}
+
+    function removeFromDeck(i) {
+        myDeck.splice(i, 1);
+        renderDeckEditor();
+    }
+
+    function showDetail(card) {
+    document.getElementById('detail-box').innerHTML = `
+        <h3>${card.name}</h3>
+        <p>コスト: ${card.cost} / パワー: ${card.atk || 0}</p>
+        <p>効果: ${card.effect}</p>
+        <button onclick="document.getElementById('detail-box').style.display='none'">閉じる</button>
+    `;
+    document.getElementById('detail-box').style.display = 'block';
+}
+
+    function addToDeck() {
+        const count = myDeck.filter(c => c.name === selectedCard.name).length;
+        if (myDeck.length < 40 && count < 3) {
+            myDeck.push({...selectedCard});
+            renderDeckEditor();
+        } else {
+            alert("追加不可");
+        }
+    }
+
+    function startGame() {
+        if(myDeck.length < 5) return alert("デッキ不足");
+        hand = [...myDeck].sort(() => Math.random() - 0.5).slice(0, 5);
+        changeScreen('screen-game');
+        render();
+    }
+
+   function render() {
+        // 手札の表示
+        document.getElementById('my-hand').innerHTML = hand.map((c, i) => 
+            `<div class="card" onclick="selectHand(${i})">${c.name}</div>`).join('');
+        
+        // 【復元】味方フィールドの表示
+        document.getElementById('my-field').innerHTML = myField.map((c, i) => 
+            `<div class="card" style="background:#aaa;">${c.name}<br>ATK:${c.atk || 0}</div>`).join('');
+            
+        // 【復元】敵フィールドの表示
+        document.getElementById('enemy-field').innerHTML = enemyField.map((c, i) => 
+            `<div class="card" style="background:#800;">${c.name}<br>ATK:${c.atk || 0}</div>`).join('');
+
+        document.getElementById('my-life').innerText = myLife;
+        document.getElementById('ai-life').innerText = aiLife;
+        document.getElementById('energy').innerText = energy;
+    }
+
+    function selectHand(i) {
+        selectedIndex = i;
+        const c = hand[i];
+        document.getElementById('detail-area').innerHTML = `
+            <strong>${c.name}</strong> (コスト:${c.cost})<br>
+            <button onclick="playCard()">プレイ</button>
+            <button onclick="energize()">エナジー化</button>
+        `;
+    }
+
+    function playCard() {
+        const c = hand[selectedIndex];
+        if (!c) return;
+        if (c.cost > energy) return alert("コスト不足です");
+
+        energy -= c.cost;
+        hand.splice(selectedIndex, 1);
+
+        // ユニットはフィールドへ配置
+        if (c.type === "unit") {
+            myField.push({...c}); 
+        } else {
+            // 盾やスペルはここで効果を発動（即時効果）
+            if (c.effect.includes("攻撃無効")) {
+                alert("盾カード発動！相手の攻撃を無効化します。");
+            } else if (c.effect.includes("回復")) {
+                myLife += 1000;
+                alert("ライフ1000回復！");
+            }
+            // プレイされたカードは消費されるので、ここでは何もしない（墓地へ行く処理が必要な場合は追加）
+        }
+
+        render();
+    }
+
+    function endTurn() {
+        // ターン終了時効果の処理
+        myField.forEach(u => {
+            // 「ターン終了時」という文字列が含まれる効果のみを発動
+            if (u.effect.includes("ターン終了時")) {
+                if (u.effect.includes("ライフ1000回復")) {
+                    myLife += 1000;
+                    alert(u.name + "の効果でライフ1000回復！");
+                }
+            }
+        });
+        
+        myLife -= 1000; // ターン終了時のライフ減少
+        if(myDeck.length > 0) hand.push(myDeck.pop());
+        render();
+    }
+
+    
+    document.addEventListener('keydown', (e) => {
+            if ((e.code === 'Space' || e.code === 'Enter') && document.getElementById('screen-title').classList.contains('active')) {
+                changeScreen('screen-menu');
+            }
+        });
+
+    function energize() {
+        if (selectedIndex === -1) return;
+        hand.splice(selectedIndex, 1); // 手札から除外
+        energy++;                      // エナジー増加
+        document.getElementById('detail-area').innerHTML = "エナジー化しました";
+        render();                      // 画面更新
+    }
+</script>
+</body>
+</html>
